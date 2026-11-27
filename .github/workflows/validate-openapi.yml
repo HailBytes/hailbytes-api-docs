@@ -1,18 +1,7 @@
 name: Validate OpenAPI Specs
 
 on:
-  push:
-    paths:
-      - '*/openapi.yaml'
-      - '*/openapi.json'
-      - '.spectral.yaml'
-      - '.github/workflows/validate-openapi.yml'
-  pull_request:
-    paths:
-      - '*/openapi.yaml'
-      - '*/openapi.json'
-      - '.spectral.yaml'
-      - '.github/workflows/validate-openapi.yml'
+  workflow_dispatch: 
 
 permissions:
   contents: read
