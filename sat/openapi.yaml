@@ -111,6 +111,32 @@ components:
           type: boolean
       required: [message, success]
 
+    UserCreate:
+      type: object
+      required: [username, password, role]
+      properties:
+        username:
+          type: string
+          description: Must not be empty. Usernames that differ only in letter case count as the same name, so a duplicate returns 400.
+        password:
+          type: string
+          format: password
+          description: Must be 12 to 72 bytes and contain an uppercase letter, a lowercase letter, a digit and a special character.
+        role:
+          type: string
+          description: Slug of an existing role (see `GET /roles/`). An empty value returns 400; an unknown slug returns 500.
+        password_change_required:
+          type: boolean
+          default: false
+          description: If true, the user must change the password at next sign-in.
+        account_locked:
+          type: boolean
+          default: false
+        org_id:
+          type: integer
+          nullable: true
+          description: Organization to assign the user to. Omit or send null for no organization.
+
     CampaignStatus:
       type: string
       description: >
@@ -938,6 +964,7 @@ paths:
       description: |
         Transitions a Draft or Created campaign to the "In Review" state.
         The campaign owner submits it for approval before launch.
+        This endpoint takes no request body.
       responses:
         '200':
           description: Campaign submitted for review
@@ -974,7 +1001,7 @@ paths:
       summary: Approve campaign
       description: |
         Approves a campaign that is "In Review", moving it to "Approved" state.
-        Requires the `approve_campaigns` permission.
+        Requires the `approve_campaigns` permission. This endpoint takes no request body.
       responses:
         '200':
           description: Campaign approved
@@ -1017,7 +1044,7 @@ paths:
       summary: Reject campaign
       description: |
         Rejects a campaign that is "In Review", returning it to "Draft" state.
-        The campaign owner can then revise and resubmit.
+        The campaign owner can then revise and resubmit. This endpoint takes no request body; no rejection reason is recorded.
         Requires the `approve_campaigns` permission.
       responses:
         '200':
@@ -1541,9 +1568,17 @@ paths:
       tags: [Admin]
       summary: Create user
       description: Creates a new system user. Requires `modify_system` permission.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
       responses:
-        '201':
-          description: User created
+        '200':
+          description: User created. The body is the created user object.
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1997,7 +2032,7 @@ paths:
       operationId: replayWebhookDelivery
       tags: [Webhooks]
       summary: Replay a webhook delivery
-      description: Re-sends the payload from a previous delivery attempt.
+      description: Re-sends the payload from a previous delivery attempt. This endpoint takes no request body.
       parameters:
         - name: id
           in: path
