@@ -20,6 +20,20 @@ info:
     Endpoints are gated by role-based permissions. See the `/api/roles/`
     endpoint to enumerate available roles and their permissions.
 
+    ## Rate limiting
+    Requests to `/api/` are rate limited. Two independent token buckets apply:
+
+    - **Per IP:** 20 POST requests per minute by default. Counted before
+      authentication, so unauthenticated POST requests count too.
+    - **Per API key:** 60 POST, PUT and DELETE requests per minute by default,
+      keyed on the `Bearer` token. Requests without a `Bearer` token are not
+      counted against this bucket.
+
+    GET, HEAD and OPTIONS requests are not rate limited. The server operator
+    can change both defaults. A rate-limited
+    request returns `429 Too Many Requests` with a plain-text body; see the
+    `RateLimited` response.
+
   contact:
     name: HailBytes SAT
     url: https://github.com/HailBytes/hailbytes-sat
@@ -73,6 +87,19 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Response'
+    RateLimited:
+      description: |
+        Too many requests. Returned when the per-IP limit (default 20 POST
+        requests per minute, counted before authentication) or the per-API-key
+        limit (default 60 POST, PUT and DELETE requests per minute, for a
+        `Bearer` key) is exceeded. The body is plain text, not the JSON
+        `Response` envelope, and the response carries no `Retry-After` or
+        `X-RateLimit-*` header.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: "Too Many Requests\n"
 
   schemas:
     Response:
@@ -716,6 +743,8 @@ paths:
                 $ref: '#/components/schemas/Response'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /campaigns/summary:
     get:
@@ -789,6 +818,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
       description: Permanently deletes the campaign and all associated results.
   /campaigns/{id}/results:
@@ -926,6 +957,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /campaigns/{id}/approve:
     parameters:
@@ -967,6 +1000,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /campaigns/{id}/reject:
     parameters:
@@ -1009,6 +1044,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /groups/:
     get:
@@ -1052,6 +1089,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
       description: Creates a new target group.
   /groups/{id}:
@@ -1101,6 +1140,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
       description: Updates an existing target group.
     delete:
       operationId: deleteGroup
@@ -1115,6 +1156,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
       description: Deletes the target group.
   /templates/:
@@ -1155,6 +1198,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
       description: Creates a new email template.
   /templates/{id}:
@@ -1200,6 +1245,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
       description: Updates an existing email template.
     delete:
       operationId: deleteTemplate
@@ -1214,6 +1261,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
       description: Deletes the email template.
   /pages/:
@@ -1258,6 +1307,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
       description: Creates a new landing page.
   /pages/{id}:
@@ -1307,6 +1358,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
       description: Updates an existing landing page.
     delete:
       operationId: deletePage
@@ -1321,6 +1374,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
       description: Deletes the landing page.
   /smtp/:
@@ -1365,6 +1420,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
       description: Creates a new SMTP sending profile.
   /smtp/{id}:
@@ -1414,6 +1471,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
       description: Updates an existing SMTP sending profile.
     delete:
       operationId: deleteSendingProfile
@@ -1428,6 +1487,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
       description: Deletes the SMTP sending profile.
   /roles/:
@@ -1493,6 +1554,8 @@ paths:
                 $ref: '#/components/schemas/Response'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /util/send_test_email:
     post:
@@ -1536,6 +1599,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /import/group:
     post:
@@ -1568,6 +1633,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   # ── SAML 2.0 SSO (unauthenticated — browser-facing) ────────────────────────
   /sso/saml/metadata:
@@ -1657,6 +1724,113 @@ paths:
         '404':
           description: SAML SSO is not configured
 
+  # ── OpenID Connect SSO (unauthenticated — browser-facing) ──────────────────
+  /sso/login/{provider}:
+    get:
+      operationId: initiateOIDCLogin
+      tags: [SSO]
+      summary: Initiate OpenID Connect SSO
+      description: |
+        Starts the OIDC authorization-code flow for a configured provider.
+        Stores a `state` value in the browser session, then redirects the
+        browser to the provider's authorization endpoint. A provider that is
+        not configured is not reported with an error status: the browser is
+        redirected to `/login` with a flash message.
+        The `next` parameter is kept only if it is a relative path; any other
+        value is silently dropped.
+
+        This endpoint is unauthenticated and does not require an API key.
+      security: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          description: SSO provider name.
+          schema:
+            type: string
+            enum: [google, microsoft]
+        - name: next
+          in: query
+          required: false
+          description: Relative path to open after a successful login.
+          schema:
+            type: string
+            example: /campaigns
+      responses:
+        '302':
+          description: Redirect to the provider's authorization page
+        '400':
+          description: Unknown provider name (plain-text body "Invalid SSO provider")
+          content:
+            text/plain:
+              schema:
+                type: string
+        '503':
+          description: The SSO manager is not initialised (plain-text body "SSO not configured")
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /sso/callback/{provider}:
+    get:
+      operationId: handleOIDCCallback
+      tags: [SSO]
+      summary: OpenID Connect SSO callback
+      description: |
+        Receives the browser redirect from the provider. The `state` parameter
+        must match the value stored by `/sso/login/{provider}` for the same
+        provider, otherwise the login is refused. On success the authorization
+        code is exchanged, the user is provisioned or matched, a session is
+        created, and the browser is redirected to the stored `next` path
+        (default `/`).
+
+        Every failure, including a provider-side `error` parameter, a missing
+        `code`, a locked account, or a state mismatch, is reported by
+        redirecting to `/login` with a flash message. Failures do not return
+        an error status code.
+
+        This endpoint is called by the provider's browser redirect, not
+        directly by API clients.
+      security: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          description: SSO provider name; must match the provider that started the login.
+          schema:
+            type: string
+            enum: [google, microsoft]
+        - name: state
+          in: query
+          required: true
+          description: The state value sent to the provider by `/sso/login/{provider}`.
+          schema:
+            type: string
+        - name: code
+          in: query
+          required: false
+          description: Authorization code returned by the provider. Absent when `error` is set.
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          description: Error code returned by the provider instead of a code.
+          schema:
+            type: string
+        - name: error_description
+          in: query
+          required: false
+          description: Human-readable error text returned by the provider.
+          schema:
+            type: string
+      responses:
+        '302':
+          description: >-
+            Redirect. To the stored `next` path (default `/`) on success; to
+            `/login` on any failure.
+
   # ── Webhook payload schema (8.6) ────────────────────────────────────────────
   /webhooks/:
     get:
@@ -1700,6 +1874,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
       description: Creates a new outbound webhook subscription.
   /webhooks/{id}:
@@ -1760,6 +1936,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
       description: Updates an existing webhook subscription.
     delete:
       operationId: deleteWebhook
@@ -1781,6 +1959,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
       description: Deletes the webhook subscription. In-flight deliveries are not cancelled.
   /webhooks/{id}/deliveries:
@@ -1840,6 +2020,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   # ── Reporting ────────────────────────────────────────────────────────────────
   /reports/executive:
