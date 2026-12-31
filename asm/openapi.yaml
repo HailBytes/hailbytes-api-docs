@@ -1,1370 +1,869 @@
-openapi: 3.1.0
+openapi: '3.1.0'
 
 info:
   title: HailBytes ASM API
-  version: 1.0.0
+  version: '1.0.0'
   description: |
-    REST API for **HailBytes Attack Surface Management (ASM)** — continuous asset
-    discovery, inventory management, and vulnerability correlation for enterprise
-    security teams and MSSPs.
+    REST API of HailBytes ASM (attack surface management). ASM runs on your own
+    instance, deployed from the AWS or Azure Marketplace, so every request goes
+    to **your** host. There is no HailBytes-hosted API.
+
+    This reference covers the endpoints most integrations need. Your instance
+    serves the complete schema, matching its version, at `/swagger.json`
+    (send your API key) and an interactive browser at `/swagger/`.
 
     ## Authentication
-    All endpoints require a Bearer token issued from the HailBytes dashboard.
-    Pass it in the `Authorization` header:
-    ```
-    Authorization: Bearer <your-api-key>
-    ```
+
+    Send your key in the `X-API-Key` header. `Authorization: Bearer` is **not**
+    accepted by these endpoints (only SCIM accepts it). Create keys in the
+    console under the API Keys administration page. A key is shown once.
+
+    A key acts as the user who owns it: you see that user's projects, and writes
+    need that user's role. A missing, wrong or expired key returns `403`.
+
+    ## Projects
+
+    Data is grouped into projects, identified by a slug. Most endpoints take it
+    as the `project` query parameter.
 
     ## Pagination
-    List endpoints return paginated results. Use the `page` and `per_page` query
-    parameters to navigate pages. The response envelope includes `meta.total`,
-    `meta.page`, and `meta.per_page`.
 
-    ## Rate Limiting
-    Requests are limited to **600 per minute** per API key. The current limit
-    and remaining quota are returned in `X-RateLimit-Limit` and
-    `X-RateLimit-Remaining` response headers.
+    List endpoints that return `count`, `next`, `previous` and `results` give
+    100 rows per page. Follow `next`, or set `page`.
+
+    ## Rate limits
+
+    60 requests per minute per user by default, and 10 per minute for starting
+    scans. The listing and `scan_status` endpoints are exempt. Over the limit you
+    get `429`. Your administrator can change the limits.
+
+    ## MCP
+
+    The same instance serves a Model Context Protocol server at `/mcp/`, using
+    the same `X-API-Key` header. It needs an ASM release newer than
+    December 2026.
+
   contact:
     name: HailBytes Support
+    url: https://hailbytes.com/contact/
     email: support@hailbytes.com
-    url: https://hailbytes.com/docs
   license:
     name: Mozilla Public License 2.0
-    url: https://opensource.org/licenses/MPL-2.0
+    url: https://www.mozilla.org/en-US/MPL/2.0/
 
 servers:
-  - url: https://api.hailbytes.com/asm/v1
-    description: Production
+  - url: https://{host}/api/v1
+    description: Your HailBytes ASM instance
+    variables:
+      host:
+        default: your-asm-host
 
 security:
-  - bearerAuth: []
+  - apiKeyAuth: []
 
 tags:
-  - name: Assets
-    description: Discovered network assets and host inventory
+  - name: Targets
+    description: The domains and addresses you monitor.
   - name: Scans
-    description: On-demand and scheduled surface scans
+    description: Start, watch and stop scans.
+  - name: Assets
+    description: Subdomains and endpoints that scans discover.
   - name: Vulnerabilities
-    description: Correlated vulnerability findings across assets
-  - name: Tags
-    description: Organizational labels for assets
+    description: Findings, exports and triage.
+  - name: Schedules
+    description: Recurring scans.
 
 paths:
-  /assets:
+  /listTargets/:
     get:
-      operationId: listAssets
-      summary: List assets
-      description: Returns a paginated list of all discovered assets in the tenant.
-      tags: [Assets]
+      operationId: listTargets
+      tags: [Targets]
+      summary: List targets
       parameters:
+        - $ref: '#/components/parameters/Project'
         - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/PerPage'
-        - name: type
-          in: query
-          description: Filter by asset type
-          schema:
-            $ref: '#/components/schemas/AssetType'
-        - name: status
-          in: query
-          description: Filter by asset status
-          schema:
-            $ref: '#/components/schemas/AssetStatus'
-        - name: tag
-          in: query
-          description: Filter by tag name (repeatable)
-          schema:
-            type: array
-            items:
-              type: string
-          style: form
-          explode: true
-        - name: q
-          in: query
-          description: Full-text search across hostname, IP, and domain fields
-          schema:
-            type: string
       responses:
         '200':
-          description: Paginated list of assets
+          description: One page of targets.
           content:
             application/json:
               schema:
                 allOf:
-                  - $ref: '#/components/schemas/PaginatedMeta'
+                  - $ref: '#/components/schemas/Page'
                   - type: object
                     properties:
-                      data:
+                      results:
                         type: array
                         items:
-                          $ref: '#/components/schemas/Asset'
-              example:
-                meta:
-                  total: 142
-                  page: 1
-                  per_page: 25
-                data:
-                  - id: ast_1a2b3c4d5e6f0001
-                    type: subdomain
-                    value: api.acmecorp.com
-                    status: active
-                    first_seen_at: '2024-01-15T08:00:00Z'
-                    last_seen_at: '2024-06-10T12:34:56Z'
-                    tags:
-                      - id: tag_0001aabbccdd0001
-                        name: production
-                        color: '#2a9d8f'
-                        created_at: '2024-01-01T00:00:00Z'
-                    open_vulnerability_counts:
-                      critical: 0
-                      high: 1
-                      medium: 3
-                      low: 7
-                      informational: 12
-        '401':
-          $ref: '#/components/responses/Unauthorized'
+                          $ref: '#/components/schemas/Target'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
 
-  /assets/{asset_id}:
-    parameters:
-      - $ref: '#/components/parameters/AssetId'
-    get:
-      operationId: getAsset
-      summary: Get asset
-      description: Returns a single asset by ID, including full metadata and open port details.
-      tags: [Assets]
-      responses:
-        '200':
-          description: Asset detail
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssetDetail'
-              example:
-                id: ast_1a2b3c4d5e6f0001
-                type: subdomain
-                value: api.acmecorp.com
-                status: active
-                first_seen_at: '2024-01-15T08:00:00Z'
-                last_seen_at: '2024-06-10T12:34:56Z'
-                tags:
-                  - id: tag_0001aabbccdd0001
-                    name: production
-                    color: '#2a9d8f'
-                    created_at: '2024-01-01T00:00:00Z'
-                open_vulnerability_counts:
-                  critical: 0
-                  high: 1
-                  medium: 3
-                  low: 7
-                  informational: 12
-                owner: platform-team@acmecorp.com
-                notes: Primary API gateway. Managed by Platform team.
-                open_ports:
-                  - port: 443
-                    protocol: tcp
-                    service: https
-                    banner: nginx/1.24.0
-                  - port: 80
-                    protocol: tcp
-                    service: http
-                    banner: nginx/1.24.0
-                certificates:
-                  - subject: CN=api.acmecorp.com
-                    issuer: CN=Let's Encrypt Authority X3
-                    not_before: '2024-03-01T00:00:00Z'
-                    not_after: '2024-06-01T00:00:00Z'
-                    expires_in_days: 45
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-    patch:
-      operationId: updateAsset
-      summary: Update asset
-      description: Update mutable fields on an asset (tags, owner, notes).
-      tags: [Assets]
+  /add/target/:
+    post:
+      operationId: addTarget
+      tags: [Targets]
+      summary: Add a target
+      description: Needs a role that can modify targets.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AssetUpdate'
+              type: object
+              required: [domain_name, slug]
+              properties:
+                domain_name:
+                  type: string
+                  description: A domain name or IP address.
+                  examples: [example.com]
+                slug:
+                  type: string
+                  description: Project slug.
+                organization:
+                  type: string
+                  description: Organization name, created if it does not exist.
+                description:
+                  type: string
       responses:
         '200':
-          description: Updated asset
+          description: Target added.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AssetDetail'
-              example:
-                id: ast_1a2b3c4d5e6f0001
-                type: subdomain
-                value: api.acmecorp.com
-                status: active
-                first_seen_at: '2024-01-15T08:00:00Z'
-                last_seen_at: '2024-06-10T12:34:56Z'
-                tags:
-                  - id: tag_0001aabbccdd0001
-                    name: production
-                    color: '#2a9d8f'
-                    created_at: '2024-01-01T00:00:00Z'
-                  - id: tag_0001aabbccdd0002
-                    name: critical-asset
-                    color: '#e63946'
-                    created_at: '2024-01-15T08:30:00Z'
-                open_vulnerability_counts:
-                  critical: 0
-                  high: 1
-                  medium: 3
-                  low: 7
-                  informational: 12
-                owner: platform-team@acmecorp.com
-                notes: Primary API gateway. Updated ownership annotation.
-                open_ports:
-                  - port: 443
-                    protocol: tcp
-                    service: https
-                    banner: nginx/1.24.0
+                type: object
+                properties:
+                  status:
+                    type: boolean
+                  message:
+                    type: string
+                  domain_name:
+                    type: string
+                  domain_id:
+                    type: integer
+                  initiate_scan_url:
+                    type: string
+                    description: Console page for starting a scan of this target.
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '429':
-          $ref: '#/components/responses/RateLimited'
-    delete:
-      operationId: archiveAsset
-      summary: Archive asset
-      description: |
-        Marks an asset as archived. Archived assets are excluded from active
-        inventory counts but retained for audit history.
-      tags: [Assets]
-      responses:
-        '204':
-          description: Asset archived
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/RateLimited'
+          $ref: '#/components/responses/TooManyRequests'
 
-  /scans:
-    get:
-      operationId: listScans
-      summary: List scans
-      description: Returns a paginated list of all scans ordered by creation date descending.
+  /action/initiate-scan/:
+    post:
+      operationId: initiateScan
       tags: [Scans]
-      parameters:
-        - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/PerPage'
-        - name: status
-          in: query
-          description: Filter by scan status
-          schema:
-            $ref: '#/components/schemas/ScanStatus'
+      summary: Start a scan
+      description: |
+        Needs a role that can start scans. Only scan targets you are authorised
+        to test.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, target]
+              properties:
+                project:
+                  type: string
+                  description: Project slug.
+                target:
+                  type: string
+                  description: Name of an existing target in that project.
+                  examples: [example.com]
+                engine:
+                  type: string
+                  description: Scan engine name. Defaults to the first engine.
+                ics_ot_acknowledged:
+                  type: boolean
+                  description: |
+                    Must be `true` for an engine that runs active ICS/OT
+                    scanning, which can disrupt industrial equipment.
       responses:
-        '200':
-          description: Paginated list of scans
+        '201':
+          description: Scan queued.
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/PaginatedMeta'
-                  - type: object
+                type: object
+                properties:
+                  status:
+                    type: boolean
+                  scan_id:
+                    type: integer
+                  engine:
+                    type: string
+                  project:
+                    type: string
+                  target:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Rate limit or the project's scan quota reached.
+
+  /action/stop/scan/:
+    post:
+      operationId: stopScan
+      tags: [Scans]
+      summary: Stop a scan or subscan
+      description: Needs a role that can start scans.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scan_id:
+                  type: integer
+                subscan_id:
+                  type: integer
+              anyOf:
+                - required: [scan_id]
+                - required: [subscan_id]
+      responses:
+        '200':
+          $ref: '#/components/responses/Status'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /scan_status/:
+    get:
+      operationId: getScanStatus
+      tags: [Scans]
+      summary: Current and recent scans of a project
+      parameters:
+        - $ref: '#/components/parameters/RequiredProject'
+      responses:
+        '200':
+          description: Scans and tasks grouped by state.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scans:
+                    type: object
                     properties:
-                      data:
+                      pending:
                         type: array
                         items:
                           $ref: '#/components/schemas/Scan'
-              example:
-                meta:
-                  total: 8
-                  page: 1
-                  per_page: 25
-                data:
-                  - id: scn_a1b2c3d4e5f60001
-                    label: Quarterly perimeter scan
-                    status: completed
-                    scan_type: full
-                    targets:
-                      - acmecorp.com
-                      - 203.0.113.0/24
-                    created_at: '2024-06-10T12:00:00Z'
-                    started_at: '2024-06-10T12:01:00Z'
-                    completed_at: '2024-06-10T13:45:30Z'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
+                      scanning:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Scan'
+                      completed:
+                        type: array
+                        description: The ten most recent finished, failed or aborted scans.
+                        items:
+                          $ref: '#/components/schemas/Scan'
+                  tasks:
+                    type: object
+                    properties:
+                      pending:
+                        type: array
+                        items:
+                          type: object
+                      running:
+                        type: array
+                        items:
+                          type: object
+                      completed:
+                        type: array
+                        items:
+                          type: object
         '403':
           $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-    post:
-      operationId: triggerScan
-      summary: Trigger scan
-      description: |
-        Enqueues a new on-demand scan. The scan runs asynchronously; poll
-        `GET /scans/{scan_id}` or subscribe to webhooks to track completion.
-      tags: [Scans]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ScanRequest'
-      responses:
-        '202':
-          description: Scan accepted and queued
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Scan'
-              example:
-                id: scn_a1b2c3d4e5f60001
-                label: Quarterly perimeter scan
-                status: queued
-                scan_type: full
-                targets:
-                  - acmecorp.com
-                  - 203.0.113.0/24
-                created_at: '2024-06-10T12:00:00Z'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
 
-  /scans/{scan_id}:
-    parameters:
-      - name: scan_id
-        in: path
-        required: true
-        schema:
-          type: string
-          pattern: '^scn_[a-z0-9]{16}$'
-        example: scn_a1b2c3d4e5f60001
+  /listScanHistory/:
     get:
-      operationId: getScan
-      summary: Get scan
-      description: Returns the current state and summary statistics of a scan.
+      operationId: listScanHistory
       tags: [Scans]
-      responses:
-        '200':
-          description: Scan detail
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ScanDetail'
-              example:
-                id: scn_a1b2c3d4e5f60001
-                label: Quarterly perimeter scan
-                status: completed
-                scan_type: full
-                targets:
-                  - acmecorp.com
-                  - 203.0.113.0/24
-                created_at: '2024-06-10T12:00:00Z'
-                started_at: '2024-06-10T12:01:00Z'
-                completed_at: '2024-06-10T13:45:30Z'
-                summary:
-                  assets_discovered: 14
-                  assets_updated: 87
-                  vulnerabilities_found: 23
-                  vulnerabilities_by_severity:
-                    critical: 1
-                    high: 3
-                    medium: 9
-                    low: 8
-                    informational: 2
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-
-  /vulnerabilities:
-    get:
-      operationId: listVulnerabilities
-      summary: List vulnerabilities
-      description: Returns a paginated list of vulnerability findings correlated across all assets.
-      tags: [Vulnerabilities]
+      summary: Scan history, newest first
+      description: Returns a plain array. `X-Total-Count` holds the total.
       parameters:
+        - $ref: '#/components/parameters/Project'
         - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/PerPage'
-        - name: severity
-          in: query
-          description: Filter by severity level (repeatable)
-          schema:
-            type: array
-            items:
-              $ref: '#/components/schemas/Severity'
-          style: form
-          explode: true
-        - name: asset_id
-          in: query
-          description: Scope to a specific asset
-          schema:
-            type: string
-            pattern: '^ast_[a-z0-9]{16}$'
-        - name: cve
-          in: query
-          description: Filter by CVE identifier (e.g. CVE-2024-1234)
-          schema:
-            type: string
-            pattern: '^CVE-\d{4}-\d{4,}$'
-        - name: status
+        - name: per_page
           in: query
           schema:
-            $ref: '#/components/schemas/VulnStatus'
+            type: integer
+            default: 100
+            maximum: 500
       responses:
         '200':
-          description: Paginated list of vulnerability findings
+          description: One page of scans.
+          headers:
+            X-Total-Count:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Scan'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /listSubdomains/:
+    get:
+      operationId: listSubdomains
+      tags: [Assets]
+      summary: Subdomains found by a scan
+      parameters:
+        - name: scan_id
+          in: query
+          required: true
+          description: Without it the result is empty.
+          schema:
+            type: integer
+        - name: only_screenshot
+          in: query
+          description: Only subdomains that have a screenshot.
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: One page of subdomains.
           content:
             application/json:
               schema:
                 allOf:
-                  - $ref: '#/components/schemas/PaginatedMeta'
+                  - $ref: '#/components/schemas/Page'
                   - type: object
                     properties:
-                      data:
+                      results:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Subdomain'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /listEndpoints/:
+    get:
+      operationId: listEndpoints
+      tags: [Assets]
+      summary: Endpoints (URLs) found by scans
+      parameters:
+        - $ref: '#/components/parameters/RequiredProject'
+        - name: scan_history
+          in: query
+          description: Scan ID.
+          schema:
+            type: integer
+        - name: subdomain_id
+          in: query
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: One page of endpoints.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      results:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Endpoint'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /listVulnerability/:
+    get:
+      operationId: listVulnerabilities
+      tags: [Vulnerabilities]
+      summary: List findings
+      parameters:
+        - $ref: '#/components/parameters/Project'
+        - name: scan_history
+          in: query
+          description: Scan ID.
+          schema:
+            type: integer
+        - name: target_id
+          in: query
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/Severity'
+        - name: status
+          in: query
+          description: One or more status codes, comma separated. See `Vulnerability.status`.
+          schema:
+            type: string
+            examples: ['0,1,2']
+        - name: kev_only
+          in: query
+          description: Only CVEs in the CISA Known Exploited Vulnerabilities catalog.
+          schema:
+            type: boolean
+        - name: epss_min
+          in: query
+          schema:
+            type: number
+        - name: cvss_min
+          in: query
+          schema:
+            type: number
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: One page of findings.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      results:
                         type: array
                         items:
                           $ref: '#/components/schemas/Vulnerability'
-              example:
-                meta:
-                  total: 87
-                  page: 1
-                  per_page: 25
-                data:
-                  - id: vln_x9y8z7w6v5u40001
-                    asset_id: ast_1a2b3c4d5e6f0001
-                    title: Apache Log4j Remote Code Execution (Log4Shell)
-                    severity: critical
-                    status: open
-                    cvss_score: 10.0
-                    cve_ids:
-                      - CVE-2021-44228
-                    first_detected_at: '2024-01-20T09:15:00Z'
-                    last_seen_at: '2024-06-10T12:34:56Z'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /vulnerability/export/:
+    get:
+      operationId: exportVulnerabilities
+      tags: [Vulnerabilities]
+      summary: Export findings as JSON, CSV, SARIF or OpenVEX
+      description: |
+        At most 5,000 rows, most severe first. A truncated export carries
+        `X-Export-Truncated: true`; narrow the filters and export again.
+      parameters:
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, csv, sarif, openvex]
+            default: json
+        - $ref: '#/components/parameters/Project'
+        - name: scan_id
+          in: query
+          schema:
+            type: integer
+        - name: target
+          in: query
+          description: Target name.
+          schema:
+            type: string
+        - name: target_id
+          in: query
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/Severity'
+        - name: status
+          in: query
+          description: A single status code. See `Vulnerability.status`.
+          schema:
+            type: integer
+        - name: previous_scan
+          in: query
+          description: |
+            Export the target's second most recent successful scan, to compare
+            with the latest. Empty when there is no earlier scan.
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: The export.
+          headers:
+            X-Export-Truncated:
+              schema:
+                type: boolean
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/ExportedVulnerability'
+                  - type: object
+                    description: SARIF 2.1.0 or OpenVEX 0.2.0 document.
+            text/csv:
+              schema:
+                type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /vulnerability/bulk_update/:
+    post:
+      operationId: bulkUpdateVulnerabilities
+      tags: [Vulnerabilities]
+      summary: Set status, assignee or a note on findings
+      description: Needs a role that can modify scan results.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  items:
+                    type: integer
+                status:
+                  type: integer
+                  enum: [0, 1, 2, 3, 4, 5]
+                assigned_to:
+                  type: [integer, 'null']
+                  description: User ID, or null to unassign.
+                notes:
+                  type: string
+      responses:
+        '200':
+          description: How many findings changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: boolean
+                  updated:
+                    type: integer
+                  unchanged:
+                    type: integer
+                  skipped:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
         '429':
-          $ref: '#/components/responses/RateLimited'
+          $ref: '#/components/responses/TooManyRequests'
 
-  /vulnerabilities/{vuln_id}:
+  /scan_schedule/:
+    get:
+      operationId: listScanSchedules
+      tags: [Schedules]
+      summary: List scan schedules
+      parameters:
+        - $ref: '#/components/parameters/Project'
+      responses:
+        '200':
+          description: All matching schedules.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ScanSchedule'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /scan_schedule/{schedule_id}/:
     parameters:
-      - name: vuln_id
+      - name: schedule_id
         in: path
         required: true
         schema:
-          type: string
-          pattern: '^vln_[a-z0-9]{16}$'
-        example: vln_x9y8z7w6v5u40001
+          type: integer
     get:
-      operationId: getVulnerability
-      summary: Get vulnerability
-      description: Returns full detail for a single vulnerability finding, including remediation guidance.
-      tags: [Vulnerabilities]
+      operationId: getScanSchedule
+      tags: [Schedules]
+      summary: Get a scan schedule
       responses:
         '200':
-          description: Vulnerability detail
+          description: The schedule.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VulnerabilityDetail'
-              example:
-                id: vln_x9y8z7w6v5u40001
-                asset_id: ast_1a2b3c4d5e6f0001
-                title: Apache Log4j Remote Code Execution (Log4Shell)
-                severity: critical
-                status: in_progress
-                cvss_score: 10.0
-                cve_ids:
-                  - CVE-2021-44228
-                first_detected_at: '2024-01-20T09:15:00Z'
-                last_seen_at: '2024-06-10T12:34:56Z'
-                description: A critical remote code execution vulnerability in Apache Log4j 2.x when processing attacker-controlled JNDI lookups.
-                remediation: "1. Upgrade log4j-core to 2.17.1 or later.\n2. If upgrade is not immediately possible, set system property log4j2.formatMsgNoLookups=true.\n3. Remove JndiLookup class from the classpath."
-                references:
-                  - 'https://nvd.nist.gov/vuln/detail/CVE-2021-44228'
-                  - 'https://logging.apache.org/log4j/2.x/security.html'
-                affected_component: log4j-core 2.14.1
-                evidence: "HTTP/1.1 200 OK\nX-Powered-By: log4j/2.14.1"
-                notes: Patch scheduled for next maintenance window.
-                history:
-                  - changed_at: '2024-01-21T10:00:00Z'
-                    changed_by: alice@acmecorp.com
-                    from_status: open
-                    to_status: in_progress
-        '401':
-          $ref: '#/components/responses/Unauthorized'
+                $ref: '#/components/schemas/ScanSchedule'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-    patch:
-      operationId: updateVulnerability
-      summary: Update vulnerability
-      description: Update the status or add a note to a vulnerability finding.
-      tags: [Vulnerabilities]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/VulnerabilityUpdate'
-      responses:
-        '200':
-          description: Updated vulnerability
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VulnerabilityDetail'
-              example:
-                id: vln_x9y8z7w6v5u40001
-                asset_id: ast_1a2b3c4d5e6f0001
-                title: Apache Log4j Remote Code Execution (Log4Shell)
-                severity: critical
-                status: accepted_risk
-                cvss_score: 10.0
-                cve_ids:
-                  - CVE-2021-44228
-                first_detected_at: '2024-01-20T09:15:00Z'
-                last_seen_at: '2024-06-10T12:34:56Z'
-                description: A critical remote code execution vulnerability in Apache Log4j 2.x when processing attacker-controlled JNDI lookups.
-                remediation: "1. Upgrade log4j-core to 2.17.1 or later.\n2. If upgrade is not immediately possible, set system property log4j2.formatMsgNoLookups=true.\n3. Remove JndiLookup class from the classpath."
-                references:
-                  - 'https://nvd.nist.gov/vuln/detail/CVE-2021-44228'
-                affected_component: log4j-core 2.14.1
-                evidence: "HTTP/1.1 200 OK\nX-Powered-By: log4j/2.14.1"
-                notes: Risk accepted by CISO for legacy system pending migration.
-                history:
-                  - changed_at: '2024-01-21T10:00:00Z'
-                    changed_by: alice@acmecorp.com
-                    from_status: open
-                    to_status: in_progress
-                  - changed_at: '2024-06-10T15:00:00Z'
-                    changed_by: bob@acmecorp.com
-                    from_status: in_progress
-                    to_status: accepted_risk
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-
-  /tags:
-    get:
-      operationId: listTags
-      summary: List tags
-      description: Returns all organizational tags defined in the tenant.
-      tags: [Tags]
-      responses:
-        '200':
-          description: All tags in the tenant
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/Tag'
-              example:
-                data:
-                  - id: tag_0001aabbccdd0001
-                    name: production
-                    color: '#2a9d8f'
-                    created_at: '2024-01-01T00:00:00Z'
-                  - id: tag_0001aabbccdd0002
-                    name: critical-asset
-                    color: '#e63946'
-                    created_at: '2024-01-15T08:30:00Z'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-    post:
-      operationId: createTag
-      summary: Create tag
-      description: Creates a new organizational tag that can be applied to assets.
-      tags: [Tags]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [name]
-              properties:
-                name:
-                  type: string
-                  maxLength: 64
-                color:
-                  type: string
-                  pattern: '^#[0-9a-fA-F]{6}$'
-                  example: '#e63946'
-      responses:
-        '201':
-          description: Tag created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Tag'
-              example:
-                id: tag_0001aabbccdd0003
-                name: staging
-                color: '#f4a261'
-                created_at: '2024-06-10T14:00:00Z'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-
-  /tags/{tag_id}:
-    parameters:
-      - $ref: '#/components/parameters/TagId'
-    get:
-      operationId: getTag
-      summary: Get tag
-      description: Returns a single tag by ID.
-      tags: [Tags]
-      responses:
-        '200':
-          description: Tag detail
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Tag'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    patch:
-      operationId: updateTag
-      summary: Update tag
-      description: Update a tag's name or color.
-      tags: [Tags]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                name:
-                  type: string
-                  maxLength: 64
-                color:
-                  type: string
-                  pattern: '^#[0-9a-fA-F]{6}$'
-                  example: '#e63946'
-      responses:
-        '200':
-          description: Updated tag
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Tag'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    delete:
-      operationId: deleteTag
-      summary: Delete tag
-      description: |
-        Permanently deletes a tag and removes it from all assets it is currently
-        applied to. This action cannot be undone.
-      tags: [Tags]
-      responses:
-        '204':
-          description: Tag deleted
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-# ── Webhooks ──────────────────────────────────────────────────────────────────
-#
-# HailBytes POSTs to your configured endpoint whenever a scan changes status.
-# Configure webhook URLs in the dashboard under Settings → Webhooks.
-webhooks:
-  scanStatusChanged:
-    post:
-      operationId: scanStatusChanged
-      summary: Scan status change
-      description: |
-        Delivered whenever a scan transitions to `completed`, `failed`, or
-        `cancelled`. Configure delivery endpoints in the HailBytes dashboard
-        under **Settings → Webhooks**.
-
-        ## Signature Verification
-
-        Every request includes an `X-HailBytes-Signature-256` header — an
-        HMAC-SHA256 signature of the raw request body keyed with your webhook
-        secret. Always verify the signature before processing the payload:
-
-        ```python
-        import hmac, hashlib
-
-        def is_valid(secret: str, body: bytes, header: str) -> bool:
-            expected = "sha256=" + hmac.new(
-                secret.encode(), body, hashlib.sha256
-            ).hexdigest()
-            return hmac.compare_digest(expected, header)
-        ```
-
-        Return any **2xx** status to acknowledge receipt. HailBytes retries
-        up to **5 times** with exponential back-off on non-2xx responses or
-        network timeouts. Returning **410 Gone** permanently removes the
-        endpoint from future deliveries.
-      tags: [Scans]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [event, timestamp, data]
-              properties:
-                event:
-                  type: string
-                  enum: [scan.completed, scan.failed, scan.cancelled]
-                  description: Event type that triggered this delivery
-                  example: scan.completed
-                timestamp:
-                  type: string
-                  format: date-time
-                  description: ISO 8601 timestamp of when the event was emitted
-                  example: '2025-06-20T14:23:00Z'
-                data:
-                  $ref: '#/components/schemas/ScanWebhookPayload'
-            examples:
-              completed:
-                summary: Scan completed successfully
-                value:
-                  event: scan.completed
-                  timestamp: '2025-06-20T14:23:00Z'
-                  data:
-                    id: scn_a1b2c3d4e5f60001
-                    label: 'Q2 perimeter sweep'
-                    status: completed
-                    scan_type: full
-                    targets: ['acmecorp.com', '203.0.113.0/24']
-                    created_at: '2025-06-20T14:00:00Z'
-                    started_at: '2025-06-20T14:01:12Z'
-                    completed_at: '2025-06-20T14:23:00Z'
-                    summary:
-                      assets_discovered: 42
-                      assets_updated: 7
-                      vulnerabilities_found: 3
-                      vulnerabilities_by_severity:
-                        critical: 1
-                        high: 2
-                        medium: 0
-                        low: 0
-                        informational: 0
-              failed:
-                summary: Scan failed
-                value:
-                  event: scan.failed
-                  timestamp: '2025-06-20T14:10:00Z'
-                  data:
-                    id: scn_a1b2c3d4e5f60002
-                    status: failed
-                    scan_type: discovery_only
-                    targets: ['203.0.113.0/24']
-                    created_at: '2025-06-20T14:05:00Z'
-                    started_at: '2025-06-20T14:06:00Z'
-                    error_message: 'Network unreachable for target range'
-      responses:
-        '200':
-          description: Delivery acknowledged. Any 2xx is accepted.
-        '410':
-          description: Endpoint removed — HailBytes will stop delivering to this URL.
+          description: No such schedule, or not in your projects.
 
 components:
   securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      description: API key from the HailBytes dashboard
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
 
   parameters:
+    Project:
+      name: project
+      in: query
+      description: Project slug.
+      schema:
+        type: string
+    RequiredProject:
+      name: project
+      in: query
+      required: true
+      description: Project slug.
+      schema:
+        type: string
     Page:
       name: page
       in: query
-      description: Page number (1-indexed)
       schema:
         type: integer
-        minimum: 1
         default: 1
-    PerPage:
-      name: per_page
+    Severity:
+      name: severity
       in: query
-      description: Results per page
+      description: '-1 unknown, 0 info, 1 low, 2 medium, 3 high, 4 critical.'
       schema:
         type: integer
-        minimum: 1
-        maximum: 100
-        default: 25
-    AssetId:
-      name: asset_id
-      in: path
-      required: true
-      schema:
-        type: string
-        pattern: '^ast_[a-z0-9]{16}$'
-      example: ast_1a2b3c4d5e6f0001
-    TagId:
-      name: tag_id
-      in: path
-      required: true
-      schema:
-        type: string
-        pattern: '^tag_[a-z0-9]{16}$'
-      example: tag_0001aabbccdd0001
-
-  headers:
-    X-RateLimit-Limit:
-      description: Maximum number of requests allowed per minute for this API key
-      schema:
-        type: integer
-        example: 600
-    X-RateLimit-Remaining:
-      description: Number of requests remaining in the current one-minute window
-      schema:
-        type: integer
-        example: 542
+        minimum: -1
+        maximum: 4
 
   responses:
-    Unauthorized:
-      description: Missing or invalid API key
+    Status:
+      description: Outcome of the action.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            error:
-              code: unauthorized
-              message: Invalid or missing Bearer token
-    Forbidden:
-      description: Valid credentials but insufficient permissions for this resource
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            error:
-              code: forbidden
-              message: You do not have permission to access this resource
-    NotFound:
-      description: Resource not found
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            error:
-              code: not_found
-              message: The requested resource does not exist
+            $ref: '#/components/schemas/Status'
     BadRequest:
-      description: Validation error
+      description: Invalid input, a duplicate, or a quota reached.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            error:
-              code: bad_request
-              message: "targets must contain at least one entry"
-    RateLimited:
-      description: Rate limit exceeded
-      headers:
-        Retry-After:
-          schema:
-            type: integer
-          description: Seconds until the rate limit window resets
-        X-RateLimit-Limit:
-          $ref: '#/components/headers/X-RateLimit-Limit'
-        X-RateLimit-Remaining:
-          $ref: '#/components/headers/X-RateLimit-Remaining'
+            $ref: '#/components/schemas/Status'
+    Forbidden:
+      description: |
+        Missing, wrong or expired key; the user's role does not allow this; or
+        the object is not in the user's projects. The body has `detail` for key
+        problems and `message` otherwise.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            error:
-              code: rate_limited
-              message: "Rate limit exceeded. Retry after 42 seconds."
+            type: object
+            properties:
+              detail:
+                type: string
+              status:
+                type: boolean
+              message:
+                type: string
+    TooManyRequests:
+      description: Rate limit reached.
 
   schemas:
-    # ── Enums ──────────────────────────────────────────────────────────────────
-
-    AssetType:
-      type: string
-      enum: [domain, subdomain, ip, ip_range, certificate, web_app, cloud_resource]
-
-    AssetStatus:
-      type: string
-      enum: [active, inactive, archived]
-
-    ScanStatus:
-      type: string
-      enum: [queued, running, completed, failed, cancelled]
-
-    Severity:
-      type: string
-      enum: [critical, high, medium, low, informational]
-
-    VulnStatus:
-      type: string
-      enum: [open, in_progress, accepted_risk, resolved, false_positive]
-
-    # ── Shared ─────────────────────────────────────────────────────────────────
-
-    PaginatedMeta:
+    Status:
       type: object
-      required: [meta]
       properties:
-        meta:
-          type: object
-          required: [total, page, per_page]
-          properties:
-            total:
-              type: integer
-              description: Total number of results across all pages
-            page:
-              type: integer
-            per_page:
-              type: integer
-
-    Error:
+        status:
+          type: boolean
+        message:
+          type: string
+    Page:
       type: object
-      required: [error]
       properties:
-        error:
-          type: object
-          required: [code, message]
-          properties:
-            code:
-              type: string
-            message:
-              type: string
-            details:
-              type: array
-              items:
-                type: object
-                properties:
-                  field:
-                    type: string
-                  message:
-                    type: string
-
-    Tag:
+        count:
+          type: integer
+        next:
+          type: [string, 'null']
+        previous:
+          type: [string, 'null']
+    Target:
       type: object
-      required: [id, name, created_at]
       properties:
         id:
-          type: string
-          readOnly: true
-          example: tag_0001aabbccdd0001
+          type: integer
         name:
           type: string
-          example: production
-        color:
-          type: string
-          example: '#2a9d8f'
-        created_at:
+        description:
+          type: [string, 'null']
+        insert_date:
           type: string
           format: date-time
-          readOnly: true
-
-    # ── Assets ─────────────────────────────────────────────────────────────────
-
-    Asset:
-      type: object
-      required: [id, type, value, status, first_seen_at, last_seen_at, tags, open_vulnerability_counts]
-      properties:
-        id:
-          type: string
-          readOnly: true
-          example: ast_1a2b3c4d5e6f0001
-        type:
-          $ref: '#/components/schemas/AssetType'
-        value:
-          type: string
-          description: The primary identifier — IP address, domain name, CIDR, or URL
-          example: api.acmecorp.com
-        status:
-          $ref: '#/components/schemas/AssetStatus'
-        first_seen_at:
-          type: string
-          format: date-time
-          readOnly: true
-        last_seen_at:
-          type: string
-          format: date-time
-          readOnly: true
-        tags:
-          type: array
-          items:
-            $ref: '#/components/schemas/Tag'
-        open_vulnerability_counts:
-          type: object
-          readOnly: true
-          properties:
-            critical:
-              type: integer
-            high:
-              type: integer
-            medium:
-              type: integer
-            low:
-              type: integer
-            informational:
-              type: integer
-
-    AssetDetail:
-      allOf:
-        - $ref: '#/components/schemas/Asset'
-        - type: object
-          properties:
-            owner:
-              type: string
-              description: Free-text ownership annotation
-              example: platform-team@acmecorp.com
-            notes:
-              type: string
-              maxLength: 4096
-            open_ports:
-              type: array
-              items:
-                type: object
-                properties:
-                  port:
-                    type: integer
-                    minimum: 1
-                    maximum: 65535
-                  protocol:
-                    type: string
-                    enum: [tcp, udp]
-                  service:
-                    type: string
-                    example: https
-                  banner:
-                    type: string
-                    example: nginx/1.24.0
-            certificates:
-              type: array
-              description: TLS certificates observed on this asset
-              items:
-                type: object
-                properties:
-                  subject:
-                    type: string
-                  issuer:
-                    type: string
-                  not_before:
-                    type: string
-                    format: date-time
-                  not_after:
-                    type: string
-                    format: date-time
-                  expires_in_days:
-                    type: integer
-
-    AssetUpdate:
-      type: object
-      properties:
-        owner:
-          type: string
-          maxLength: 255
-        notes:
-          type: string
-          maxLength: 4096
-        tags:
-          type: array
-          description: Replaces the full tag set on the asset
-          items:
-            type: string
-            description: Tag name
-
-    # ── Scans ──────────────────────────────────────────────────────────────────
-
-    ScanRequest:
-      type: object
-      required: [targets]
-      properties:
-        targets:
-          type: array
-          description: List of domains, IPs, or CIDRs to scan
-          minItems: 1
-          maxItems: 100
-          items:
-            type: string
-          example:
-            - acmecorp.com
-            - 203.0.113.0/24
-        scan_type:
-          type: string
-          enum: [full, discovery_only, vuln_only]
-          default: full
-          description: |
-            - `full` — asset discovery + vulnerability checks
-            - `discovery_only` — enumerate hosts and open ports only
-            - `vuln_only` — run vulnerability checks on already-known assets
-        label:
-          type: string
-          maxLength: 128
-          description: Optional human-readable label for this scan run
-
+        ip_address_cidr:
+          type: [string, 'null']
+        business_criticality:
+          type: [string, 'null']
+        most_recent_scan:
+          type: [integer, 'null']
     Scan:
       type: object
-      required: [id, status, scan_type, targets, created_at]
       properties:
         id:
-          type: string
-          readOnly: true
-          example: scn_a1b2c3d4e5f60001
-        label:
-          type: [string, 'null']
-        status:
-          $ref: '#/components/schemas/ScanStatus'
-        scan_type:
-          type: string
-          enum: [full, discovery_only, vuln_only]
-        targets:
-          type: array
-          items:
-            type: string
-        created_at:
+          type: integer
+        scan_status:
+          type: integer
+          description: '-1 pending, 0 failed, 1 running, 2 succeeded, 3 aborted, 4 running in background.'
+        start_scan_date:
           type: string
           format: date-time
-          readOnly: true
-        started_at:
+        stop_scan_date:
           type: [string, 'null']
           format: date-time
-          readOnly: true
-        completed_at:
-          type: [string, 'null']
-          format: date-time
-          readOnly: true
-
-    ScanDetail:
-      allOf:
-        - $ref: '#/components/schemas/Scan'
-        - type: object
-          properties:
-            summary:
-              type: object
-              readOnly: true
-              properties:
-                assets_discovered:
-                  type: integer
-                assets_updated:
-                  type: integer
-                vulnerabilities_found:
-                  type: integer
-                vulnerabilities_by_severity:
-                  type: object
-                  properties:
-                    critical:
-                      type: integer
-                    high:
-                      type: integer
-                    medium:
-                      type: integer
-                    low:
-                      type: integer
-                    informational:
-                      type: integer
-            error_message:
-              type: [string, 'null']
-              description: Set when status is `failed`
-
-    # `scanStatusChanged` webhook payload. Structurally the same fields as
-    # `ScanDetail`, but defined without `readOnly` markers: `readOnly` means
-    # "server-set, absent from client requests", and the OpenAPI `webhooks`
-    # keyword models each entry as a `requestBody` — so reusing `ScanDetail`
-    # here would make every one of these fields invalid in the very payload
-    # that exists to deliver them.
-    ScanWebhookPayload:
-      type: object
-      required: [id, status, scan_type, targets, created_at]
-      properties:
-        id:
-          type: string
-          example: scn_a1b2c3d4e5f60001
-        label:
-          type: [string, 'null']
-        status:
-          $ref: '#/components/schemas/ScanStatus'
-        scan_type:
-          type: string
-          enum: [full, discovery_only, vuln_only]
-        targets:
-          type: array
-          items:
-            type: string
-        created_at:
-          type: string
-          format: date-time
-        started_at:
-          type: [string, 'null']
-          format: date-time
-        completed_at:
-          type: [string, 'null']
-          format: date-time
+        current_progress:
+          type: number
+        subdomain_count:
+          type: integer
+        endpoint_count:
+          type: integer
+        vulnerability_count:
+          type: integer
         error_message:
           type: [string, 'null']
-          description: Set when status is `failed`
-        summary:
-          type: object
-          properties:
-            assets_discovered:
-              type: integer
-            assets_updated:
-              type: integer
-            vulnerabilities_found:
-              type: integer
-            vulnerabilities_by_severity:
-              type: object
-              properties:
-                critical:
-                  type: integer
-                high:
-                  type: integer
-                medium:
-                  type: integer
-                low:
-                  type: integer
-                informational:
-                  type: integer
-
-    # ── Vulnerabilities ────────────────────────────────────────────────────────
-
-    Vulnerability:
+    Subdomain:
       type: object
-      required: [id, asset_id, title, severity, status, first_detected_at, last_seen_at]
       properties:
         id:
+          type: integer
+        name:
           type: string
-          readOnly: true
-          example: vln_x9y8z7w6v5u40001
-        asset_id:
+        http_url:
+          type: [string, 'null']
+        http_status:
+          type: [integer, 'null']
+        page_title:
+          type: [string, 'null']
+        cname:
+          type: [string, 'null']
+        is_cdn:
+          type: [boolean, 'null']
+        is_important:
+          type: [boolean, 'null']
+        discovered_date:
+          type: [string, 'null']
+          format: date-time
+        critical_count:
+          type: integer
+        high_count:
+          type: integer
+        ip_addresses:
+          type: array
+          items:
+            type: object
+        technologies:
+          type: array
+          items:
+            type: object
+    Endpoint:
+      type: object
+      properties:
+        id:
+          type: integer
+        http_url:
           type: string
-          readOnly: true
-        title:
+        http_status:
+          type: [integer, 'null']
+        page_title:
+          type: [string, 'null']
+        content_type:
+          type: [string, 'null']
+        content_length:
+          type: [integer, 'null']
+    Vulnerability:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
           type: string
-          example: Apache Log4j Remote Code Execution (Log4Shell)
         severity:
-          $ref: '#/components/schemas/Severity'
+          type: string
+          description: Severity label, such as `Critical`.
         status:
-          $ref: '#/components/schemas/VulnStatus'
+          type: integer
+          description: '0 open, 1 confirmed, 2 in progress, 3 resolved, 4 false positive, 5 accepted risk.'
+        http_url:
+          type: [string, 'null']
+        description:
+          type: [string, 'null']
+        remediation:
+          type: [string, 'null']
         cvss_score:
           type: [number, 'null']
-          format: float
-          minimum: 0
-          maximum: 10
-          example: 10.0
+        epss_score:
+          type: [number, 'null']
+        is_known_exploited:
+          type: boolean
+        discovered_date:
+          type: string
+          format: date-time
+        cve_ids:
+          type: array
+          items:
+            type: object
+    ExportedVulnerability:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        severity:
+          type: integer
+        severity_label:
+          type: string
+        status:
+          type: string
+          description: Status label, such as `Open`.
+        target:
+          type: string
+        subdomain:
+          type: string
+        http_url:
+          type: string
         cve_ids:
           type: array
           items:
             type: string
-          example:
-            - CVE-2021-44228
-        first_detected_at:
+        cwe_ids:
+          type: array
+          items:
+            type: string
+        remediation:
           type: string
+        discovered_date:
+          type: [string, 'null']
           format: date-time
-          readOnly: true
-        last_seen_at:
-          type: string
-          format: date-time
-          readOnly: true
-
-    VulnerabilityDetail:
-      allOf:
-        - $ref: '#/components/schemas/Vulnerability'
-        - type: object
-          properties:
-            description:
-              type: string
-            remediation:
-              type: string
-              description: Step-by-step remediation guidance
-            references:
-              type: array
-              items:
-                type: string
-                format: uri
-            affected_component:
-              type: string
-              example: log4j-core 2.14.1
-            evidence:
-              type: string
-              description: Raw banner or response snippet that confirmed the finding
-            notes:
-              type: string
-              maxLength: 4096
-            history:
-              type: array
-              description: Audit trail of status changes
-              items:
-                type: object
-                properties:
-                  changed_at:
-                    type: string
-                    format: date-time
-                  changed_by:
-                    type: string
-                  from_status:
-                    $ref: '#/components/schemas/VulnStatus'
-                  to_status:
-                    $ref: '#/components/schemas/VulnStatus'
-
-    VulnerabilityUpdate:
+    ScanSchedule:
       type: object
       properties:
-        status:
-          $ref: '#/components/schemas/VulnStatus'
-        notes:
+        id:
+          type: integer
+        name:
           type: string
-          maxLength: 4096
+        task:
+          type: string
+        enabled:
+          type: boolean
+        one_off:
+          type: boolean
+        kind:
+          type: string
+          enum: [interval, crontab, clocked]
+        interval_every:
+          type: [integer, 'null']
+        interval_period:
+          type: [string, 'null']
+        crontab_expression:
+          type: [string, 'null']
+        clocked_time:
+          type: [string, 'null']
+          format: date-time
+        last_run_at:
+          type: [string, 'null']
+          format: date-time
+        total_run_count:
+          type: integer
