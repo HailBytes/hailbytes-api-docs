@@ -41,7 +41,7 @@ The two products authenticate differently:
 
 | Product | Header | Where to create a key |
 |---------|--------|-----------------------|
-| ASM | `X-API-Key: <api-key>` | API Keys page in the console |
+| ASM | `X-API-Key: <api-key>` | Settings, TAXII 2.1 page (system administrators) |
 | SAT | `Authorization: Bearer <api-key>` | Account settings |
 
 A key acts as the user who owns it, with that user's access.
