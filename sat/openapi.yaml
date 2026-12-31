@@ -3,7 +3,7 @@ info:
   title: HailBytes SAT API
   version: "1.0"
   description: |
-    HailBytes SAT is an open-source phishing simulation platform. This API allows
+    HailBytes SAT is a phishing simulation and security awareness training platform. This API allows
     operators to create and manage campaigns, email templates, landing pages,
     target groups, and sending profiles programmatically.
 
@@ -36,11 +36,10 @@ info:
 
   contact:
     name: HailBytes SAT
-    url: https://github.com/HailBytes/hailbytes-sat
+    url: https://hailbytes.com/contact/
     email: support@hailbytes.com
   license:
     name: Elastic License 2.0
-    url: https://github.com/HailBytes/hailbytes-sat/blob/main/LICENSE
 
 servers:
   - url: /api
@@ -930,7 +929,7 @@ paths:
         schema:
           type: integer
         description: Numeric ID of the campaign.
-    get:
+    post:
       operationId: completeCampaign
       tags: [Campaigns]
       summary: Complete campaign
@@ -1673,6 +1672,9 @@ paths:
 
   # ── SAML 2.0 SSO (unauthenticated — browser-facing) ────────────────────────
   /sso/saml/metadata:
+    servers:
+      - url: /
+        description: Admin server root (not under /api)
     get:
       operationId: getSAMLMetadata
       tags: [SSO]
@@ -1696,6 +1698,9 @@ paths:
           description: SAML SSO is not configured
 
   /sso/saml/login:
+    servers:
+      - url: /
+        description: Admin server root (not under /api)
     get:
       operationId: initiateSAMLLogin
       tags: [SSO]
@@ -1722,6 +1727,9 @@ paths:
           description: SAML SSO is not configured
 
   /sso/saml/acs:
+    servers:
+      - url: /
+        description: Admin server root (not under /api)
     post:
       operationId: samlAssertionConsumer
       tags: [SSO]
@@ -1761,6 +1769,9 @@ paths:
 
   # ── OpenID Connect SSO (unauthenticated — browser-facing) ──────────────────
   /sso/login/{provider}:
+    servers:
+      - url: /
+        description: Admin server root (not under /api)
     get:
       operationId: initiateOIDCLogin
       tags: [SSO]
@@ -1808,6 +1819,9 @@ paths:
                 type: string
 
   /sso/callback/{provider}:
+    servers:
+      - url: /
+        description: Admin server root (not under /api)
     get:
       operationId: handleOIDCCallback
       tags: [SSO]

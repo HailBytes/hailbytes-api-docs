@@ -11,7 +11,7 @@
 
 ## Overview
 
-This repository contains the complete API reference, OpenAPI specifications (ASM: 3.1, SAT: 3.0), MCP server definitions, integration guides, and SDK examples for the HailBytes platform.
+This repository contains the complete API reference, OpenAPI specifications (ASM: 3.1, SAT: 3.0) and MCP connection details for the HailBytes platform.
 
 - **HailBytes ASM** — continuous attack surface discovery, asset inventory, and vulnerability correlation for enterprise security teams and MSSPs.
 - **HailBytes SAT** — automated security awareness training delivery, phishing simulation, and compliance reporting.
@@ -27,7 +27,6 @@ This repository contains the complete API reference, OpenAPI specifications (ASM
 |------|-------------|
 | `asm/openapi.yaml` | OpenAPI 3.1 spec for the ASM REST API |
 | `sat/openapi.yaml` | OpenAPI 3.0.3 spec for the SAT REST API |
-| `mcp/` | MCP server definitions for ASM and SAT tool integrations *(coming soon)* |
 | `guides/` | Integration guides (SIEM, ticketing, MSSP multi-tenant) *(coming soon)* |
 | `sdk/` | SDK examples (Python, Go, TypeScript) *(coming soon)* |
 | `postman/` | Postman collections for both APIs *(coming soon)* |
@@ -36,51 +35,71 @@ This repository contains the complete API reference, OpenAPI specifications (ASM
 
 ## Quick Start
 
-### Authentication
+ASM and SAT run on your own instances, deployed from the AWS or Azure Marketplace. Every request goes to your host; there is no HailBytes-hosted product API.
 
-All HailBytes APIs use Bearer token authentication:
+The two products authenticate differently:
 
-```http
-Authorization: Bearer <your-api-key>
-```
+| Product | Header | Where to create a key |
+|---------|--------|-----------------------|
+| ASM | `X-API-Key: <api-key>` | API Keys page in the console |
+| SAT | `Authorization: Bearer <api-key>` | Account settings |
 
-API keys are provisioned from the [HailBytes dashboard](https://hailbytes.com/docs/authentication).
+A key acts as the user who owns it, with that user's access.
 
-### ASM — List Assets
-
-```bash
-curl -X GET "https://api.hailbytes.com/asm/v1/assets" \
-  -H "Authorization: Bearer <your-api-key>" \
-  -H "Content-Type: application/json"
-```
-
-### SAT — List Campaigns
+### ASM: list your targets
 
 ```bash
-curl -X GET "https://<your-sat-host>/api/campaigns/" \
-  -H "Authorization: Bearer <your-api-key>"
+curl "https://<your-asm-host>/api/v1/listTargets/?project=<project-slug>" \
+  -H "X-API-Key: <api-key>"
+```
+
+### ASM: start a scan
+
+Only scan targets you are authorised to test.
+
+```bash
+curl -X POST "https://<your-asm-host>/api/v1/action/initiate-scan/" \
+  -H "X-API-Key: <api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"project": "<project-slug>", "target": "example.com"}'
+```
+
+### SAT: list campaigns
+
+```bash
+curl "https://<your-sat-host>/api/campaigns/" \
+  -H "Authorization: Bearer <api-key>"
 ```
 
 ---
 
 ## MCP Server
 
-HailBytes exposes a [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server, enabling AI assistants and agentic workflows to query your attack surface, trigger scans, and manage training campaigns programmatically.
+Each product has its own [Model Context Protocol](https://modelcontextprotocol.io) server, on the same instance, over Streamable HTTP.
+
+| Product | Endpoint | Header |
+|---------|----------|--------|
+| ASM | `https://<your-asm-host>/mcp/` | `X-API-Key: <api-key>` |
+| SAT | `https://<your-sat-host>/api/mcp/` (include the admin port if it is not 443, for example `:3333`) | `Authorization: Bearer <api-key>` |
 
 ```json
 {
   "mcpServers": {
-    "hailbytes": {
-      "url": "https://mcp.hailbytes.com/sse",
-      "headers": {
-        "Authorization": "Bearer <your-api-key>"
-      }
+    "hailbytes-asm": {
+      "type": "streamable-http",
+      "url": "https://<your-asm-host>/mcp/",
+      "headers": { "X-API-Key": "<api-key>" }
+    },
+    "hailbytes-sat": {
+      "type": "streamable-http",
+      "url": "https://<your-sat-host>/api/mcp/",
+      "headers": { "Authorization": "Bearer <api-key>" }
     }
   }
 }
 ```
 
-Full MCP tool definitions and usage examples are coming soon.
+The ASM server needs an ASM release newer than December 2026. A SAT scoped API token needs the `all` scope to use MCP.
 
 ---
 
