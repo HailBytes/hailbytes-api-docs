@@ -16,7 +16,8 @@ info:
 
     Send your key in the `X-API-Key` header. `Authorization: Bearer` is **not**
     accepted by these endpoints (only SCIM accepts it). A system administrator
-    creates keys in the console on the TAXII 2.1 settings page. A key is shown once.
+    creates keys in the console under Settings, API Keys (on releases without
+    that page, on the TAXII 2.1 settings page). A key is shown once.
 
     A key acts as the user who owns it: you see that user's projects, and writes
     need that user's role. A missing, wrong or expired key returns `403`.
