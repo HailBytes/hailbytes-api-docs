@@ -82,16 +82,18 @@ Each product has its own [Model Context Protocol](https://modelcontextprotocol.i
 | ASM | `https://<your-asm-host>/mcp/` | `X-API-Key: <api-key>` |
 | SAT | `https://<your-sat-host>/api/mcp/` (include the admin port if it is not 443, for example `:3333`) | `Authorization: Bearer <api-key>` |
 
+For Claude Code, put this in `.mcp.json` at your project root (it does not read MCP servers from `settings.json`):
+
 ```json
 {
   "mcpServers": {
     "hailbytes-asm": {
-      "type": "streamable-http",
+      "type": "http",
       "url": "https://<your-asm-host>/mcp/",
       "headers": { "X-API-Key": "<api-key>" }
     },
     "hailbytes-sat": {
-      "type": "streamable-http",
+      "type": "http",
       "url": "https://<your-sat-host>/api/mcp/",
       "headers": { "Authorization": "Bearer <api-key>" }
     }
